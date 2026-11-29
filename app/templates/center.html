@@ -17,12 +17,24 @@
     button { padding: 5px 12px; border-radius: 6px; border: 1px solid #888;
              background: #fff; cursor: pointer; }
     button.primary { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+    button.danger { background: #b42318; color: #fff; border-color: #b42318; }
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
     code { background: #f4f4f4; padding: 1px 4px; border-radius: 4px; }
+    input { padding: 4px 6px; border: 1px solid #aaa; border-radius: 4px; }
   </style>
 </head>
 <body>
 <h1>发号中心（独立 SQLite：center.db）</h1>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+    {% for category, message in messages %}
+    <div class="card">
+      <span class="pill {{ 'ok' if category == 'ok' else 'bad' }}">{{ message }}</span>
+    </div>
+    {% endfor %}
+  {% endif %}
+{% endwith %}
 
 <div class="card">
   <strong>下一个全新号段起点：</strong><code>{{ next_start }}</code>
@@ -38,6 +50,19 @@
     <form method="post" action="{{ url_for('sim_lose_receipt', on=1) }}">
       <button type="submit">模拟中心丢回执</button></form>
   {% endif %}
+</div>
+
+<div class="card">
+  <strong>报废号签（印坏的号从库存划除，整笔生效或整笔退回）：</strong>
+  <form method="post" action="{{ url_for('scrap_range') }}">
+    首号 <input name="first" type="number" min="1" required style="width:90px">
+    末号 <input name="last" type="number" min="1" required style="width:90px">
+    原因 <input name="reason" type="text" placeholder="印坏 / 污损 …" style="width:150px">
+    <button type="submit" class="danger">报废</button>
+  </form>
+  <p class="muted">区间内每个号都必须是「未分配的新号」或「回收池当前可领」；
+  有一部分不可领就整笔退回并标出冲突区间。报废立即生效并落库，中心重启后仍跳过这些号；
+  报废区间两侧的可用号码保留，回收号仍优先发放。</p>
 </div>
 
 <h2>工位实时视图（代理查询，离线显示不可达）</h2>
@@ -106,6 +131,31 @@
     <td><code>{{ r.grant_id[:16] }}…</code></td>
     <td>{{ r.start_no }} – {{ r.end_no }}</td><td>{{ r.result }}</td>
     <td>{{ r.created_at }}</td>
+  </tr>
+  {% else %}<tr><td colspan="6" class="muted">暂无</td></tr>{% endfor %}
+</table>
+
+<h2>已报废区间（scrapped_ranges，重启后仍跳过）</h2>
+<table>
+  <tr><th>首号</th><th>末号</th><th>数量</th><th>登记时间</th></tr>
+  {% for s in scrapped %}
+  <tr>
+    <td>{{ s.start_no }}</td><td>{{ s.end_no }}</td>
+    <td>{{ s.end_no - s.start_no + 1 }}</td><td>{{ s.created_at }}</td>
+  </tr>
+  {% else %}<tr><td colspan="4" class="muted">暂无报废</td></tr>{% endfor %}
+</table>
+
+<h2>报废操作台账（scrap_requests，含被整笔退回的）</h2>
+<table>
+  <tr><th>首号</th><th>末号</th><th>原因</th><th>结果</th><th>冲突区间</th><th>时间</th></tr>
+  {% for r in scrap_log %}
+  <tr>
+    <td>{{ r.start_no }}</td><td>{{ r.end_no }}</td>
+    <td>{{ r.reason or '—' }}</td>
+    <td><span class="pill {{ 'ok' if r.result == 'applied' else 'bad' }}">
+        {{ '已生效' if r.result == 'applied' else '整笔退回' }}</span></td>
+    <td>{{ r.conflicts_text }}</td><td>{{ r.created_at }}</td>
   </tr>
   {% else %}<tr><td colspan="6" class="muted">暂无</td></tr>{% endfor %}
 </table>
